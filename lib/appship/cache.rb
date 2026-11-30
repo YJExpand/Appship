@@ -67,11 +67,21 @@ module Appship
       }
       password_key = provider.to_s == "fir" ? "fir_password" : "pgyer_password"
       data[password_key] = credential_overrides.fetch(password_key) { prompt_optional(password_key) }
+      print "请输入 scheme（直接回车默认 #{project_name}）: "
+      scheme = $stdin.gets
+      raise ConfigurationError, "配置输入已中断，请重新执行命令继续填写" unless scheme
+
+      data["scheme"] = scheme_for("scheme" => scheme, "project_name" => project_name)
       File.write(path, JSON.pretty_generate(entries + [data]) + "\n")
       File.chmod(0o600, path)
       puts ""
       puts "✅ 本机缓存已保存: #{path}"
       new(path)
+    end
+
+    def self.scheme_for(profile)
+      scheme = profile["scheme"].to_s.strip
+      scheme.empty? ? profile["project_name"] : scheme
     end
 
     def self.infer_project_name!(project_dir)

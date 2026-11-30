@@ -4,13 +4,56 @@ module Appship
   module Badger
     module_function
 
+    def imagemagick_command
+      Runner.which("magick") || Runner.which("convert")
+    end
+
+    def homebrew_command
+      Runner.which("brew") || %w[/opt/homebrew/bin/brew /usr/local/bin/brew].find do |path|
+        File.file?(path) && File.executable?(path)
+      end
+    end
+
+    def ensure_imagemagick!(runner: Runner.new)
+      existing = imagemagick_command
+      return existing if existing
+
+      brew = homebrew_command
+      unless brew
+        puts "⚙️ 未找到 Homebrew，正在下载并运行官方安装器..."
+        puts "   如需确认或管理员密码，请按安装器提示操作。"
+        Tempfile.create(["appship-homebrew-", ".sh"]) do |installer|
+          curl = Runner.which("curl") || "/usr/bin/curl"
+          runner.run!([curl, "--fail", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https",
+                       "--connect-timeout", "15", "--max-time", "120", "--output", installer.path,
+                       "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"])
+          runner.run_interactive!(["/bin/bash", installer.path])
+        end
+        brew = homebrew_command
+        raise ConfigurationError, "Homebrew 安装结束后仍未找到 brew" unless brew
+      end
+
+      # 安装器不会更新当前 Ruby 进程的 PATH；不写入用户的 shell 配置。
+      bin = File.dirname(brew)
+      ENV["PATH"] = ([bin] + ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)).uniq.join(File::PATH_SEPARATOR)
+      existing = imagemagick_command
+      return existing if existing
+
+      puts "⚙️ ImageMagick 未安装，正在执行 brew install imagemagick..."
+      runner.run_interactive!([brew, "install", "imagemagick"])
+      installed = imagemagick_command
+      raise ConfigurationError, "安装命令结束后仍未找到 magick 或 convert" unless installed
+
+      puts "✅ ImageMagick 已就绪"
+      installed
+    rescue Error => e
+      raise ConfigurationError, "图标角标依赖自动安装失败：#{e.message}\n请检查网络或安装权限后重试。"
+    end
+
     def apply!(app, assets:, app_icon:, text:, runner: Runner.new)
       raise ConfigurationError, ".app 不存在: #{app}" unless File.directory?(app)
 
-      magick = Runner.which("magick") || Runner.which("convert")
-      unless magick
-        raise ConfigurationError, "添加图标角标需要 ImageMagick（brew install imagemagick）"
-      end
+      magick = ensure_imagemagick!(runner: runner)
       runner.require_command!("xcrun", "需要安装 Xcode")
 
       font = resolve_font
@@ -29,15 +72,22 @@ module Appship
     end
 
     def regenerate_assets_car!(app, assets, app_icon, text, magick, font, runner)
-      return false unless assets && File.directory?(assets) && File.file?(File.join(app, "Assets.car"))
+      return false if Array(assets).empty? || !File.file?(File.join(app, "Assets.car"))
+
+      catalogs = asset_catalogs(assets)
       runner.capture!(["xcrun", "--find", "actool"])
 
       root = Dir.mktmpdir("appship-assets-")
       begin
-        catalog_name = File.basename(File.expand_path(assets))
-        copied_catalog = File.join(root, catalog_name)
-        FileUtils.cp_r(File.expand_path(assets), copied_catalog)
-        icon_set = locate_icon_set(copied_catalog, app_icon)
+        # 同一 App 的多个资源目录会合并为一个 Assets.car，不能只编译图标目录。
+        copied_catalogs = catalogs.each_with_index.map do |catalog, index|
+          parent = File.join(root, "catalogs", index.to_s)
+          FileUtils.mkdir_p(parent)
+          copy = File.join(parent, File.basename(catalog))
+          FileUtils.cp_r(catalog, copy)
+          copy
+        end
+        icon_set = copied_catalogs.filter_map { |catalog| locate_icon_set(catalog, app_icon) }.first
         return false unless icon_set
 
         count = 0
@@ -50,16 +100,20 @@ module Appship
         FileUtils.mkdir_p(compiled)
         partial = File.join(root, "partial.plist")
         runner.run!(["xcrun", "actool", "--output-format", "human-readable-text", "--app-icon", app_icon,
+                     "--include-all-app-icons",
                      "--compile", compiled, "--platform", "iphoneos", "--minimum-deployment-target", "13.0",
                      "--target-device", "iphone", "--target-device", "ipad", "--compress-pngs",
-                     "--output-partial-info-plist", partial, copied_catalog])
-        return false unless File.file?(File.join(compiled, "Assets.car"))
+                     "--output-partial-info-plist", partial, *copied_catalogs])
+        replacement = File.join(compiled, "Assets.car")
+        return false unless File.file?(replacement)
 
-        FileUtils.cp(File.join(compiled, "Assets.car"), File.join(app, "Assets.car"))
+        original = File.join(app, "Assets.car")
+        verify_assets_preserved!(original, replacement, app_icon, runner)
+        FileUtils.cp(replacement, original)
         Dir[File.join(compiled, "AppIcon*.png")].each do |png|
           FileUtils.cp(png, app)
         end
-        puts "   ✅ Assets.car 已重新编译（#{count} 个图标尺寸）"
+        puts "   ✅ Assets.car 已重新编译并校验资源完整性（#{catalogs.length} 个资源目录，#{count} 个图标尺寸）"
         true
       rescue CommandError
         puts "   ⚠️ Assets.car 重编失败，将尝试处理 IPA 内的松散图标"
@@ -67,6 +121,49 @@ module Appship
       ensure
         FileUtils.rm_rf(root)
       end
+    end
+
+    def asset_catalogs(assets)
+      Array(assets).flat_map do |path|
+        catalog = File.expand_path(path)
+        unless File.directory?(catalog) && File.extname(catalog) == ".xcassets"
+          raise ConfigurationError, "资源目录不存在或不是 .xcassets: #{catalog}"
+        end
+
+        [catalog] + Dir[File.join(File.dirname(catalog), "*.xcassets")].select { |sibling| File.directory?(sibling) }
+      end.uniq.sort
+    end
+
+    def verify_assets_preserved!(original, replacement, app_icon, runner)
+      before = asset_renditions!(original, app_icon, runner)
+      after = asset_renditions!(replacement, app_icon, runner)
+      missing = before - after
+      return if missing.empty?
+
+      names = missing.map { |item| item["Name"] }.uniq
+      raise Error, "角标重编导致资源缺失或变化: #{names.first(10).join(', ')}（共 #{names.length} 项）。\n" \
+                   "已停止打包，未替换原 Assets.car。请通过 assets 配置提供该 App 的全部资源目录，或选择不添加 Badge。"
+    end
+
+    def asset_renditions!(path, app_icon, runner)
+      records = JSON.parse(runner.capture!(["xcrun", "assetutil", "--info", path]))
+      unless records.is_a?(Array) && records.all? { |item| item.is_a?(Hash) }
+        raise Error, "assetutil 返回的资源清单格式无效"
+      end
+      renditions = records.select { |item| item.key?("AssetType") }
+      if renditions.empty? || renditions.any? { |item| item["Name"].to_s.empty? }
+        raise Error, "assetutil 没有返回可校验的完整资源清单"
+      end
+
+      renditions.map do |item|
+        item.reject do |key, _value|
+          # 编译可改变内部编号和压缩大小；仅主图标允许内容摘要变化。
+          %w[NameIdentifier SizeOnDisk Compression].include?(key) ||
+            (item["Name"] == app_icon && ["Icon Image", "MultiSized Image"].include?(item["AssetType"]) && key == "SHA1Digest")
+        end
+      end
+    rescue Error, JSON::ParserError => e
+      raise Error, "无法校验 Assets.car 资源完整性，已停止打包，未替换原资源: #{e.message}"
     end
 
     def badge_loose_icons!(app, text, magick, font, runner)
@@ -85,7 +182,7 @@ module Appship
       candidate = File.join(catalog, "#{app_icon}.appiconset")
       return candidate if File.directory?(candidate)
 
-      Dir[File.join(catalog, "**", "*.appiconset")].first
+      Dir[File.join(catalog, "**", "*.appiconset")].find { |path| File.basename(path) == "#{app_icon}.appiconset" }
     end
 
     def badge_png!(png, text, magick, font, work)

@@ -31,7 +31,9 @@ echo 'export PATH="$(ruby -rrubygems -e "print Gem.bindir"):$PATH"' >> ~/.zshrc 
 
 ### 环境依赖
 
-如果需要图标角标，还需要 ImageMagick：
+选择添加图标角标后，Appship 会立即检查 ImageMagick：缺少时自动执行 `brew install imagemagick`，若 Homebrew 也不存在，则先下载并运行 [Homebrew 官方安装器](https://brew.sh/)。安装过程中可能需要确认或输入管理员密码；失败时立即停止，不会等编译完成才报错。不添加角标时不触发这些安装。
+
+也可以预先手动安装：
 
 ```bash
 brew install imagemagick
@@ -100,12 +102,40 @@ cp -n appship/message.yml.sample appship/message.yml
 ```yaml
 project_name: Demo
 app_name: DemoApp
+scheme: DemoApp
 pgyer_password: ""
 wechat_webhook: ""
 ...
 ```
 
 参数优先级为：命令行参数 → 项目 `appship/config.yml` → `~/.appship/.config` 中同名项目 → 默认值。缺少的字段按字段补齐，不会使用其他项目的配置；项目配置中的空字符串也是明确的值，例如空密码表示不设密码，空 Webhook 表示关闭通知。想继承全局值时，应省略该字段，而非填空字符串。
+
+### 指定构建 Scheme
+
+在 `~/.appship/.config` 对应项目的字典中填写 `scheme`，例如：
+
+```json
+[
+  {
+    "project_name": "Unity-iPhone",
+    "app_name": "GameApp",
+    "scheme": "GameApp",
+    "pgyer_api_key": "your-pgyer-api-key",
+    "pgyer_password": ""
+  }
+]
+```
+
+`project_name` 仍填写实际的工程文件前缀；`scheme` 填写 Xcode 中实际存在的 Scheme 名称，两者可以不同。首次全局配置引导会提示填写 `scheme`，直接回车默认使用 `project_name`；旧配置不填写该字段也能继续使用。
+
+优先使用命令行 `--scheme`，其次是项目 `appship/config.yml`，再读取全局 `.config`；最终选中的 `scheme` 省略、为空或只有空格时，回退到 `project_name`。缓存查找和重新归档都会将它作为 `xcodebuild -scheme` 参数，与 `configuration: Debug/Release` 无关。
+
+```bash
+appship pgyer --scheme GameApp
+appship fir --scheme GameApp
+# 查看工程里实际可用的 Scheme
+xcodebuild -list -project Unity-iPhone.xcodeproj
+```
 
 ### App Icon 角标
 
@@ -120,6 +150,19 @@ app_icon_badge_version: false  # 预留，目前不绘制版本号
 `app_icon_badge: false` 关闭所有角标；启用时默认显示 `DEBUG` 或 `RELEASE`，缓存模式以实际找到的包为准。
 `app_icon_badge_environment: false` 只关闭自动环境文字；已有的自定义 `badge` 仍可用。
 两个开关都不填时，保留原来的选择和默认行为。
+
+添加角标时会在临时副本中联合编译图标目录及同级的其他 `.xcassets`，并保留备用图标；不会修改项目源文件。替换 `Assets.car` 前会使用 Xcode 的 `assetutil` 校验原有资源及其变体，非主图标的内容也必须保持一致。资源缺失、变化或无法完成校验时立即停止，不会覆盖原资源库或继续上传。
+
+如果同一个 App 的资源目录分散在不同位置，在配置中列出全部目录（支持原有的单路径写法）：
+
+```yaml
+assets:
+  - Duoban/Resources/AppIcon.xcassets
+  - Duoban/Resources/Assets.xcassets
+  - Shared/Images.xcassets
+```
+
+已经被旧版角标流程删除的资源无法从损坏的 IPA 中恢复，请使用完整的构建产物重新打包。
 
 ## 自定义发布消息
 

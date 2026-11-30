@@ -40,6 +40,16 @@ module Appship
       raise ConfigurationError, "找不到命令: #{argv.first}"
     end
 
+    def run_interactive!(argv)
+      puts "$ #{Shellwords.join(argv)}" if verbose
+      # 让安装器直接使用终端，支持 Homebrew 的确认和 sudo 密码输入。
+      return true if system(*argv)
+
+      raise CommandError, "命令执行失败（退出码 #{$?&.exitstatus || "unknown"}）: #{argv.first}"
+    rescue Errno::ENOENT
+      raise ConfigurationError, "找不到命令: #{argv.first}"
+    end
+
     def capture!(argv, chdir: nil, env: {})
       spawn_options = {}
       spawn_options[:chdir] = chdir if chdir

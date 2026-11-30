@@ -35,6 +35,7 @@ module Appship
             #{YAML.dump("project_name" => name).delete_prefix("---\n").chomp}
 
             # app_name: app-name                # ipa 名字
+            # scheme: app-scheme                # Xcode Scheme，省略或留空默认 project_name
 
             # 蒲公英 API Key（登录后查看）：https://www.pgyer.com/account/api
             # pgyer_api_key: "your-pgyer-api-key"

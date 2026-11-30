@@ -176,6 +176,23 @@ class ProjectConfigTest < Minitest::Test
     assert_equal "", upload[:wechat_webhook]
   end
 
+  def test_generic_build_scheme_uses_project_then_global_then_project_name
+    @profile["scheme"] = "Global Scheme"
+    content = JSON.generate([@profile])
+    File.write(@global_path, content)
+    [
+      [{}, "Global Scheme"],
+      [{ "scheme" => "Project Scheme" }, "Project Scheme"],
+      [{ "scheme" => "" }, "Demo"],
+      [{ "scheme" => "  " }, "Demo"]
+    ].each do |local, expected|
+      write_local(local)
+      options = Appship::CLI.new.send(:build_options, Appship::Config.find)
+      assert_equal expected, options[:scheme]
+    end
+    assert_equal content, File.read(@global_path)
+  end
+
   def test_invalid_project_config_does_not_silently_use_global_config
     write_local([])
     assert_raises(Appship::ConfigurationError) { resolve }

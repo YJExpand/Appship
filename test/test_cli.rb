@@ -19,9 +19,17 @@ class CLITest < Minitest::Test
     File.write(@cache_path, JSON.generate(@profiles))
     @original_stdin = $stdin
     $stdin = StringIO.new
+    @original_imagemagick = Appship::Badger.method(:ensure_imagemagick!)
+    @dependency_checks = []
+    checks = @dependency_checks
+    Appship::Badger.define_singleton_method(:ensure_imagemagick!) do |**|
+      checks << :imagemagick
+      "/test/bin/magick"
+    end
   end
 
   def teardown
+    Appship::Badger.define_singleton_method(:ensure_imagemagick!, @original_imagemagick)
     $stdin = @original_stdin
     ENV["HOME"] = @original_home
     FileUtils.remove_entry(@cli_home)
@@ -167,10 +175,58 @@ class CLITest < Minitest::Test
     end
   end
 
+  def test_scheme_precedence_in_both_release_commands
+    %w[pgyer fir].each do |provider|
+      base = configured_release_args(provider) + ["--rebuild"]
+      @profiles.first["scheme"] = "Global Scheme"
+      File.write(@cache_path, JSON.generate(@profiles))
+      global_content = File.read(@cache_path)
+      local_path = Appship::ProjectConfig.path(@project_dir)
+      FileUtils.mkdir_p(File.dirname(local_path))
+
+      [
+        [{}, [], "Global Scheme"],
+        [{ "scheme" => "Project Scheme" }, [], "Project Scheme"],
+        [{ "scheme" => "Project Scheme" }, ["--scheme", "CLI Scheme"], "CLI Scheme"],
+        [{ "scheme" => "   " }, [], "Demo"]
+      ].each do |local, extra, expected|
+        File.write(local_path, YAML.dump(local))
+        with_release_fakes(Appship::CommandError.new("stop before archive")) do |builder, _messages|
+          capture_io { assert_raises(Appship::CommandError) { Appship::CLI.new.start(base + extra) } }
+          assert_equal expected, builder.options[:scheme]
+        end
+      end
+      assert_equal global_content, File.read(@cache_path)
+    end
+  end
+
+  def test_configured_scheme_reaches_archive_and_cache_xcodebuild_commands
+    options = { configuration: "Debug" }
+    profile = { "project_name" => "Demo", "app_name" => "DemoApp", "scheme" => "Demo QA" }
+    capture_io { Appship::CLI.new.send(:apply_cached_profile!, options, profile) }
+    options[:project] = File.join(@project_dir, "Demo.xcodeproj")
+    products = File.join(@cli_home, "products")
+    FileUtils.mkdir_p(File.join(products, "DemoApp.app"))
+    commands = []
+    runner = Object.new
+    runner.define_singleton_method(:require_command!) { |*| "/test/xcodebuild" }
+    runner.define_singleton_method(:run!) { |argv| commands << argv; true }
+    runner.define_singleton_method(:capture!) { |argv| commands << argv; " BUILT_PRODUCTS_DIR = #{products}\n" }
+    builder = Appship::Builder.new(runner: runner)
+    capture_io do
+      builder.send(:archive!, { project: options[:project] }, options[:scheme], "Debug", "iphoneos", "/unused/Demo.xcarchive", options)
+    end
+    assert_equal File.join(products, "DemoApp.app"), builder.find_cached_app!(options)
+    assert_equal 2, commands.length
+    commands.each { |argv| assert_equal "Demo QA", argv[argv.index("-scheme") + 1] }
+  end
+
   def test_cache_badge_uses_configuration_of_the_package_found
     cli = Appship::CLI.new
     builder = Object.new
+    checks = @dependency_checks
     builder.define_singleton_method(:find_cached_app!) do |options|
+      checks << :find_cache
       options[:configuration] = "Release"
       "Demo.app"
     end
@@ -180,6 +236,51 @@ class CLITest < Minitest::Test
 
     assert_equal "Demo.app", options[:app]
     assert_equal "RELEASE", options[:badge]
+    assert_equal [:imagemagick, :find_cache], @dependency_checks
+  end
+
+  def test_interactive_badge_selection_checks_dependencies_before_update_content
+    cli = Appship::CLI.new
+    checks = @dependency_checks
+    cli.define_singleton_method(:choose_badge) { checks << :choose_badge; true }
+    cli.define_singleton_method(:default_description) { |_| "test" }
+    $stdin = StringIO.new("更新内容\n")
+    $stdin.define_singleton_method(:tty?) { true }
+    $stdin.define_singleton_method(:gets) do
+      checks << :update_content
+      super()
+    end
+    options = { build_mode: "rebuild", build_mode_explicit: true, configuration: "Debug", configuration_explicit: true }
+
+    capture_io do
+      $stdout.define_singleton_method(:tty?) { true }
+      cli.send(:prepare_pgyer_flow!, options, Object.new, {})
+    end
+
+    assert_equal [:choose_badge, :imagemagick, :update_content], @dependency_checks
+    assert_equal "DEBUG", options[:badge]
+  end
+
+  def test_badge_disabled_never_checks_or_installs_dependencies
+    options = { build_mode: "rebuild", build_mode_explicit: true, configuration: "Debug", description: "test" }
+    capture_io { Appship::CLI.new.send(:prepare_pgyer_flow!, options, Object.new, { "app_icon_badge" => false }) }
+
+    assert_empty @dependency_checks
+  end
+
+  def test_dependency_install_failure_stops_before_build_and_sends_failure_notification
+    args = configured_release_args + ["--rebuild", "--badge", "DEBUG"]
+    Appship::Badger.define_singleton_method(:ensure_imagemagick!) do |**|
+      raise Appship::ConfigurationError, "ImageMagick install failed"
+    end
+
+    with_release_fakes(Appship::CommandError.new("must not build")) do |builder, messages|
+      capture_io { assert_raises(Appship::ConfigurationError) { Appship::CLI.new.start(args) } }
+
+      assert_empty builder.calls
+      assert_equal 1, messages.length
+      assert_includes messages.first[:message], "ImageMagick install failed"
+    end
   end
 
   def test_build_and_package_resolve_badges_after_cli_options

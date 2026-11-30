@@ -394,7 +394,7 @@ module Appship
       end
       options[:workspace] ||= profile["workspace"]
       options[:project] ||= profile["project"]
-      options[:scheme] ||= profile["scheme"] || options[:project_name]
+      options[:scheme] ||= Cache.scheme_for(profile)
       options[:configuration] ||= profile["configuration"] || "Debug"
       options[:assets] ||= profile["assets"]
       options[:app_icon] ||= profile["app_icon"] || "AppIcon"
@@ -461,9 +461,8 @@ module Appship
         options[:configuration] = choose_configuration
       end
 
-      if options[:build_mode] != "cache"
-        apply_badge_config!(options, profile) { interactive && choose_badge }
-      end
+      apply_badge_config!(options, profile) { options[:build_mode] == "cache" || (interactive && choose_badge) }
+      Badger.ensure_imagemagick! if options[:badge]
 
       unless options[:description_explicit] || !interactive
         print "请输入更新内容（输入完回车）："

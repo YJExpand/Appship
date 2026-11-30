@@ -266,9 +266,62 @@ class CacheTest < Minitest::Test
       assert_equal "Demo", profile["project_name"]
       assert_equal "DemoApp", profile["app_name"]
       assert_equal "qiahao", profile["pgyer_password"]
+      assert_equal "Demo", profile["scheme"]
       assert_includes File.read(path), "pgyer_api_key"
     ensure
       $stdin = original_stdin
+    end
+  end
+
+  def test_first_time_setup_saves_custom_scheme_for_both_providers
+    %w[pgyer fir].each do |provider|
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, ".config")
+        FileUtils.mkdir_p(File.join(directory, "Demo.xcodeproj"))
+        original_stdin = $stdin
+        $stdin = InteractiveInput.new(["DemoApp", "secret", "", " Demo QA "])
+        cache = nil
+        output, = capture_io { cache = Appship::Cache.load(path, project_dir: directory, provider: provider) }
+
+        assert_includes output, "请输入 scheme（直接回车默认 Demo）"
+        assert_equal "Demo QA", cache.entries.first["scheme"]
+        assert_equal "Demo QA", JSON.parse(File.read(path)).first["scheme"]
+      ensure
+        $stdin = original_stdin
+      end
+    end
+  end
+
+  def test_eof_at_scheme_does_not_save_incomplete_setup
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, ".config")
+      FileUtils.mkdir_p(File.join(directory, "Demo.xcodeproj"))
+      original_stdin = $stdin
+      input = InteractiveInput.new([])
+      input.define_singleton_method(:gets) { @lines ||= ["DemoApp\n", "secret\n", "\n"]; @lines.shift }
+      $stdin = input
+      capture_io do
+        error = assert_raises(Appship::ConfigurationError) { Appship::Cache.load(path, project_dir: directory) }
+        assert_includes error.message, "输入已中断"
+      end
+      assert_equal [], JSON.parse(File.read(path))
+    ensure
+      $stdin = original_stdin
+    end
+  end
+
+  def test_scheme_from_existing_cache_is_resolved_without_rewriting_the_file
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, ".config")
+      [nil, "", "   ", "Demo QA"].each do |scheme|
+        entry = { "project_name" => "Demo", "pgyer_api_key" => "secret", "scheme" => scheme }
+        content = JSON.generate([entry])
+        File.write(path, content)
+        profile = Appship::Cache.new(path).resolve(project_name: "Demo", interactive: false)
+
+        assert_equal(scheme.to_s.strip.empty? ? "Demo" : scheme, Appship::Cache.scheme_for(profile))
+        assert_equal content, File.read(path)
+      end
     end
   end
 

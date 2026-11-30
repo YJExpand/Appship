@@ -57,7 +57,7 @@ module Appship
       if File.exist?(local_path) || File.symlink?(local_path)
         profile = ProjectConfig.load(ENV.fetch("APPSHIP_ENV_FILE", Cache::DEFAULT_PATH), interactive: false)
                                .resolve(interactive: false, credentials: false)
-        profile["scheme"] ||= profile["project_name"]
+        profile["scheme"] = Cache.scheme_for(profile)
         unless profile["workspace"] || profile["project"]
           workspace = "#{profile["project_name"]}.xcworkspace"
           project = "#{profile["project_name"]}.xcodeproj"

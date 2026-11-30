@@ -10,6 +10,7 @@ module Appship
 
     def build!(options)
       templates = Message.templates if options[:upload]
+      Badger.ensure_imagemagick!(runner: runner) if options[:badge]
       target = target_options(options)
       scheme = required!(options[:scheme], "--scheme 或配置 scheme")
       configuration = options[:configuration] || "Debug"
@@ -101,6 +102,7 @@ module Appship
 
     def package!(options)
       templates = Message.templates if options[:upload]
+      Badger.ensure_imagemagick!(runner: runner) if options[:badge]
       app = File.expand_path(required!(options[:app], "--app"))
       raise ConfigurationError, ".app 不存在: #{app}" unless File.directory?(app)
 

@@ -31,6 +31,7 @@ class MessageTest < Minitest::Test
     config_sample = File.read("appship/config.yml.sample")
     assert_equal({ "project_name" => "Demo" }, YAML.safe_load(config_sample))
     assert_includes config_sample, "# app_name: app-name"
+    assert_includes config_sample, "# scheme: app-scheme"
     assert_includes config_sample, "# 机器人配置"
     %w[pgyer_api_key pgyer_password fir_api_key fir_password wechat_webhook dingtalk_webhook feishu_webhook].each do |key|
       assert_match(/^# #{key}: "/, config_sample)
