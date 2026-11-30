@@ -24,12 +24,12 @@ class CacheTest < Minitest::Test
       path = File.join(directory, ".env")
       File.write(path, <<~JSON)
         [
-          {"project_name":"Demo","app_name":"DemoApp","pgyer_api_key":"secret"}
+          {"project_name":"Demo","ipa_name":"DemoApp","pgyer_api_key":"secret"}
         ]
       JSON
 
       profile = Appship::Cache.new(path).resolve(project_name: "Demo", project_dir: directory)
-      assert_equal "DemoApp", profile["app_name"]
+      assert_equal "DemoApp", profile["ipa_name"]
       assert_equal "secret", profile["pgyer_api_key"]
     end
   end
@@ -39,7 +39,7 @@ class CacheTest < Minitest::Test
       path = File.join(directory, ".env")
       File.write(path, <<~YAML)
         - project_name: Demo
-          app_name: DemoApp
+          ipa_name: DemoApp
           pgyer_api_key: secret
       YAML
 
@@ -55,7 +55,7 @@ class CacheTest < Minitest::Test
         Appship::Cache.load(path, interactive: false)
       end
 
-      assert_includes error.message, "请填写 project_name、app_name、pgyer_api_key；pgyer_password 可为空"
+      assert_includes error.message, "请填写 project_name、ipa_name、pgyer_api_key；pgyer_password 可为空"
       assert File.file?(path)
       assert_equal 0o600, File.stat(path).mode & 0o777
     end
@@ -164,7 +164,7 @@ class CacheTest < Minitest::Test
         FileUtils.mkdir_p(File.join(directory, "Demo.xcodeproj"))
         FileUtils.mkdir_p(File.join(directory, "Demo.xcworkspace"))
         path = File.join(directory, ".config")
-        existing = { "project_name" => "WMApp", "app_name" => "ExistingApp", "pgyer_api_key" => "old-key", "custom" => "keep" }
+        existing = { "project_name" => "WMApp", "ipa_name" => "ExistingApp", "pgyer_api_key" => "old-key", "custom" => "keep" }
         File.write(path, JSON.generate([existing]))
         original_stdin = $stdin
         $stdin = InteractiveInput.new(["DemoApp", "new-key", ""])
@@ -175,11 +175,11 @@ class CacheTest < Minitest::Test
           profile = cache.resolve(project_dir: directory, provider: provider)
         end
 
-        assert_includes output, "请输入 app_name"
+        assert_includes output, "请输入 ipa_name"
         assert_includes output, "请输入 #{key_field}"
         assert_includes output, "请输入 #{password_field}"
         assert_equal "Demo", profile["project_name"]
-        assert_equal "DemoApp", profile["app_name"]
+        assert_equal "DemoApp", profile["ipa_name"]
         assert_equal "new-key", profile[key_field]
         assert_equal "", profile[password_field]
         assert_equal "", profile["wechat_webhook"]
@@ -264,7 +264,7 @@ class CacheTest < Minitest::Test
       $stdin = InteractiveInput.new(%w[DemoApp secret qiahao])
       profile = Appship::Cache.load(path, project_dir: directory, interactive: true).resolve(project_name: "Demo")
       assert_equal "Demo", profile["project_name"]
-      assert_equal "DemoApp", profile["app_name"]
+      assert_equal "DemoApp", profile["ipa_name"]
       assert_equal "qiahao", profile["pgyer_password"]
       assert_equal "Demo", profile["scheme"]
       assert_includes File.read(path), "pgyer_api_key"
@@ -328,7 +328,7 @@ class CacheTest < Minitest::Test
   def test_guides_fir_api_key_when_cache_entry_is_missing_it
     Dir.mktmpdir do |directory|
       path = File.join(directory, ".config")
-      File.write(path, JSON.generate([{ "project_name" => "Demo", "app_name" => "DemoApp" }]))
+      File.write(path, JSON.generate([{ "project_name" => "Demo", "ipa_name" => "DemoApp" }]))
       original_stdin = $stdin
       $stdin = InteractiveInput.new(["fir-secret"])
 
@@ -360,7 +360,7 @@ class CacheTest < Minitest::Test
   def test_guides_pgyer_api_key_when_cache_entry_is_missing_it
     Dir.mktmpdir do |directory|
       path = File.join(directory, ".config")
-      File.write(path, JSON.generate([{ "project_name" => "Demo", "app_name" => "DemoApp" }]))
+      File.write(path, JSON.generate([{ "project_name" => "Demo", "ipa_name" => "DemoApp" }]))
       original_stdin = $stdin
       $stdin = InteractiveInput.new(["pgyer-secret"])
 
@@ -376,7 +376,7 @@ class CacheTest < Minitest::Test
   def test_credential_overrides_are_persisted
     Dir.mktmpdir do |directory|
       path = File.join(directory, ".config")
-      File.write(path, JSON.generate([{ "project_name" => "Demo", "app_name" => "DemoApp", "fir_api_key" => "old-key", "fir_password" => "old-password" }]))
+      File.write(path, JSON.generate([{ "project_name" => "Demo", "ipa_name" => "DemoApp", "fir_api_key" => "old-key", "fir_password" => "old-password" }]))
 
       cache = Appship::Cache.load(path, provider: "fir", interactive: false)
       cache.resolve(

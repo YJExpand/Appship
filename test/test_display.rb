@@ -72,7 +72,7 @@ class DisplayTest < Minitest::Test
       "buildUpdated" => "2026-10-26 10:00:00",
       "buildKey" => "demo"
     } }
-    options = { configuration: "Release", interactive_content: "完成 100% %{url}", password: "install-secret" }
+    options = { ipa_name: "ExportFileName", configuration: "Release", interactive_content: "完成 100% %{url}", password: "install-secret" }
 
     output, = capture_io { Appship::Display.upload_result(result, file: "Demo.ipa", options: options) }
 

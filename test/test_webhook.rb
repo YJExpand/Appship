@@ -104,7 +104,7 @@ class WebhookTest < Minitest::Test
     url = "https://example.test/send?key=webhook-token"
     http = FakeHTTP.new(response)
     webhook = Appship::Webhook.new(
-      app_name: "Demo", provider: "fir", configuration: "Release",
+      ipa_name: "Demo", provider: "fir", configuration: "Release",
       api_key: "api-secret", password: 123456, fir_api_token: "fir-secret",
       wechat_webhook: url
     )
@@ -277,7 +277,7 @@ class WebhookTest < Minitest::Test
       feishu_webhook_format: post
     YAML
     options = {
-      project_dir: project, app_name: "Demo", provider: "fir", configuration: "Release",
+      project_dir: project, ipa_name: "Demo", provider: "fir", configuration: "Release",
       wechat_webhook: "https://example.test/wechat?key=wechat-secret",
       dingtalk_webhook: "https://example.test/dingtalk",
       feishu_webhook: "https://open.feishu.cn/open-apis/bot/v2/hook/feishu-token",

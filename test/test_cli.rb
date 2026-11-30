@@ -13,7 +13,7 @@ class CLITest < Minitest::Test
     FileUtils.mkdir_p(File.join(@project_dir, "Demo.xcodeproj"))
     @cache_path = File.join(@cli_home, ".config")
     @profiles = [
-      { "project_name" => "Demo", "app_name" => "DemoApp" },
+      { "project_name" => "Demo", "ipa_name" => "DemoApp" },
       { "project_name" => "Other", "custom" => "keep" }
     ]
     File.write(@cache_path, JSON.generate(@profiles))
@@ -131,7 +131,7 @@ class CLITest < Minitest::Test
       args = configured_release_args(provider) + ["--rebuild", "-key", "local-key", "-password", ""]
       local_path = Appship::ProjectConfig.path(@project_dir)
       FileUtils.mkdir_p(File.dirname(local_path))
-      File.write(local_path, YAML.dump("project_name" => "Demo", "app_name" => "LocalApp", "configuration" => "Release",
+      File.write(local_path, YAML.dump("project_name" => "Demo", "ipa_name" => "LocalApp", "configuration" => "Release",
                                        "app_icon_badge" => true, "badge" => "QA"))
       global_content = File.read(@cache_path)
 
@@ -139,7 +139,7 @@ class CLITest < Minitest::Test
         capture_io { assert_raises(Appship::CommandError) { Appship::CLI.new.start(args) } }
 
         assert_equal [:build], builder.calls
-        assert_equal "LocalApp", builder.options[:app_name]
+        assert_equal "LocalApp", builder.options[:ipa_name]
         assert_equal "Release", builder.options[:configuration]
         assert_nil builder.options[:badge]
         assert_equal "local-key", builder.options[provider == "fir" ? :fir_api_token : :api_key]
@@ -153,6 +153,37 @@ class CLITest < Minitest::Test
       assert_equal "", saved["#{provider}_password"]
       refute saved.key?(provider == "fir" ? "pgyer_api_key" : "fir_api_key")
       assert_equal global_content, File.read(@cache_path)
+    end
+  end
+
+  def test_ipa_name_precedence_controls_output_in_both_release_commands
+    %w[pgyer fir].each do |provider|
+      base = configured_release_args(provider) + ["--rebuild"]
+      local_path = Appship::ProjectConfig.path(@project_dir)
+      FileUtils.mkdir_p(File.dirname(local_path))
+      [
+        [{}, [], "DemoApp"],
+        [{ "ipa_name" => "LocalIPA" }, [], "LocalIPA"],
+        [{ "ipa_name" => "LocalIPA" }, ["--ipa-name", "CLIIPA"], "CLIIPA"]
+      ].each do |local, extra, expected|
+        File.write(local_path, YAML.dump(local))
+        with_release_fakes(Appship::CommandError.new("stop before archive")) do |builder, messages|
+          capture_io { assert_raises(Appship::CommandError) { Appship::CLI.new.start(base + extra) } }
+
+          assert_equal expected, builder.options[:ipa_name]
+          assert_equal File.join(Appship::Cache::DEFAULT_BUILD_DIR, "#{expected}.ipa"), builder.options[:output]
+          assert_includes messages.first[:message], expected
+        end
+      end
+    end
+  end
+
+  def test_ipa_name_option_is_available_to_generic_commands
+    %i[build_parser package_parser upload_parser].each do |parser|
+      options = {}
+      Appship::CLI.new.send(parser, options).parse!(["--ipa-name", "CLIIPA"])
+
+      assert_equal "CLIIPA", options[:ipa_name]
     end
   end
 
@@ -202,7 +233,7 @@ class CLITest < Minitest::Test
 
   def test_configured_scheme_reaches_archive_and_cache_xcodebuild_commands
     options = { configuration: "Debug" }
-    profile = { "project_name" => "Demo", "app_name" => "DemoApp", "scheme" => "Demo QA" }
+    profile = { "project_name" => "Demo", "ipa_name" => "DemoApp", "scheme" => "Demo QA" }
     capture_io { Appship::CLI.new.send(:apply_cached_profile!, options, profile) }
     options[:project] = File.join(@project_dir, "Demo.xcodeproj")
     products = File.join(@cli_home, "products")
@@ -304,7 +335,7 @@ class CLITest < Minitest::Test
     args = ["pgyer", "--project-dir", @project_dir, "--env-file", File.join(@cli_home, "missing.config"), "--rebuild"]
     local_path = Appship::ProjectConfig.path(@project_dir)
     FileUtils.mkdir_p(File.dirname(local_path))
-    File.write(local_path, JSON.generate("project_name" => "Demo", "app_name" => "LocalApp", "feishu_webhook" => "https://example.test/local"))
+    File.write(local_path, JSON.generate("project_name" => "Demo", "ipa_name" => "LocalApp", "feishu_webhook" => "https://example.test/local"))
 
     with_release_fakes(Appship::CommandError.new("must not build")) do |builder, messages|
       capture_io { assert_raises(Appship::ConfigurationError) { Appship::CLI.new.start(args) } }
@@ -415,7 +446,7 @@ class CLITest < Minitest::Test
 
   def test_pgyer_profile_passes_own_credentials_and_webhooks_to_upload_options
     options = {}
-    profile = { "project_name" => "Demo", "app_name" => "DemoApp", "pgyer_api_key" => "key", "pgyer_password" => "",
+    profile = { "project_name" => "Demo", "ipa_name" => "DemoApp", "pgyer_api_key" => "key", "pgyer_password" => "",
                 "fir_api_key" => "fir-key", "fir_password" => "fir-password",
                 "wechat_webhook" => "https://example.test/wechat", "dingtalk_webhook" => "https://example.test/dingtalk",
                 "feishu_webhook" => "https://example.test/feishu", "feishu_webhook_secret" => "signing-secret" }

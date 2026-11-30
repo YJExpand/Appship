@@ -18,7 +18,7 @@ class ProjectConfigTest < Minitest::Test
     ENV["APPSHIP_ENV_FILE"] = @global_path
     $stdin = StringIO.new
     @profile = {
-      "project_name" => "Demo", "app_name" => "GlobalApp",
+      "project_name" => "Demo", "ipa_name" => "GlobalApp",
       "pgyer_api_key" => "pgyer-key", "pgyer_password" => "global-password",
       "fir_api_key" => "fir-key", "fir_password" => "fir-password",
       "wechat_webhook" => "https://example.test/wechat", "configuration" => "Release"
@@ -44,7 +44,7 @@ class ProjectConfigTest < Minitest::Test
   end
 
   def test_partial_project_config_inherits_only_the_matching_global_profile
-    local = { "app_name" => "LocalApp", "configuration" => "Debug" }
+    local = { "ipa_name" => "LocalApp", "configuration" => "Debug" }
     write_local(local)
 
     %w[pgyer fir].each do |provider|
@@ -88,7 +88,7 @@ class ProjectConfigTest < Minitest::Test
 
   def test_other_projects_credentials_are_never_used_as_fallback
     File.write(@global_path, JSON.generate([@profile.merge("project_name" => "Other")]))
-    write_local("app_name" => "LocalApp")
+    write_local("ipa_name" => "LocalApp")
 
     error = assert_raises(Appship::ConfigurationError) { resolve }
 
@@ -108,12 +108,12 @@ class ProjectConfigTest < Minitest::Test
         Appship::ProjectConfig.load(missing).resolve
       end
     end
-    assert_equal "LocalApp", YAML.safe_load_file(@local_path)["app_name"]
+    assert_equal "LocalApp", YAML.safe_load_file(@local_path)["ipa_name"]
     $stdin = StringIO.new("new-key\n\n")
     $stdin.define_singleton_method(:tty?) { true }
     capture_io { Appship::ProjectConfig.load(missing).resolve }
 
-    assert_equal({ "project_name" => "Demo", "app_name" => "LocalApp", "pgyer_api_key" => "new-key", "pgyer_password" => "" }, YAML.safe_load_file(@local_path))
+    assert_equal({ "project_name" => "Demo", "ipa_name" => "LocalApp", "pgyer_api_key" => "new-key", "pgyer_password" => "" }, YAML.safe_load_file(@local_path))
     refute File.exist?(missing)
     assert_equal @global_content, File.read(@global_path)
   end
@@ -159,7 +159,7 @@ class ProjectConfigTest < Minitest::Test
   end
 
   def test_generic_commands_also_receive_merged_build_and_upload_defaults
-    write_local("app_name" => "LocalApp", "pgyer_password" => "", "wechat_webhook" => "")
+    write_local("ipa_name" => "LocalApp", "pgyer_password" => "", "wechat_webhook" => "")
     config = Appship::Config.find
     cli = Appship::CLI.new
     build = cli.send(:build_options, config)
@@ -170,7 +170,7 @@ class ProjectConfigTest < Minitest::Test
     assert_equal "Demo.xcodeproj", build[:project]
     assert_equal "Release", build[:configuration]
     assert_equal "pgyer-key", upload[:api_key]
-    assert_equal "LocalApp", upload[:app_name]
+    assert_equal "LocalApp", upload[:ipa_name]
     assert_equal "", upload[:password]
     assert_equal 1, upload[:install_type]
     assert_equal "", upload[:wechat_webhook]
@@ -201,7 +201,7 @@ class ProjectConfigTest < Minitest::Test
   end
 
   def test_duplicate_global_project_names_are_rejected
-    write_local("app_name" => "LocalApp")
+    write_local("ipa_name" => "LocalApp")
     File.write(@global_path, JSON.generate([@profile, @profile]))
 
     error = assert_raises(Appship::ConfigurationError) { resolve }
@@ -219,10 +219,10 @@ class ProjectConfigTest < Minitest::Test
 
   def test_samples_are_not_loaded_as_active_configuration_or_message
     Appship::ProjectConfig.init!
-    File.write("#{@local_path}.sample", JSON.generate("app_name" => "MustNotUse"))
+    File.write("#{@local_path}.sample", JSON.generate("ipa_name" => "MustNotUse"))
     File.write("#{Appship::Message.path}.sample", "MustNotUse %{name}\n")
 
-    assert_equal "GlobalApp", resolve["app_name"]
+    assert_equal "GlobalApp", resolve["ipa_name"]
     refute_includes Appship::Message.template, "MustNotUse"
     refute File.exist?(@local_path)
     refute File.exist?(Appship::Message.path)

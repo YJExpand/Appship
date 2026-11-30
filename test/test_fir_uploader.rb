@@ -43,7 +43,7 @@ class FirUploaderTest < Minitest::Test
       uploader = uploader_class.new(
         fir_api_token: "fir-secret",
         bundle_id: "com.example.demo",
-        app_name: "Demo",
+        ipa_name: "Demo",
         app_version: "1.2.3",
         build_number: "42",
         release_type: "Inhouse",
@@ -69,6 +69,7 @@ class FirUploaderTest < Minitest::Test
       assert_equal "first build", uploader.binary_upload[1]["x:changelog"]
       assert_equal ["app-id", "install-secret"], uploader.password_update
       assert_equal "https://fir.im/demo", result["url"]
+      assert_equal "Demo", result["data"]["name"]
       assert_equal "fir", result["provider"]
       assert result["data"]["password_protected"]
     end

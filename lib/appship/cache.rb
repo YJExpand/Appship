@@ -57,10 +57,10 @@ module Appship
       puts "缓存文件: #{path}"
       puts ""
       puts "✅ 已识别 project_name: #{project_name}"
-      app_name = prompt_required("app_name")
+      ipa_name = prompt_required("ipa_name")
       data = {
         "project_name" => project_name,
-        "app_name" => app_name,
+        "ipa_name" => ipa_name,
         "wechat_webhook" => "",
         "dingtalk_webhook" => "",
         credential_key => credential_overrides[credential_key] || prompt_required(credential_key)
@@ -167,7 +167,7 @@ module Appship
         raise ConfigurationError, "当前项目没有匹配的 project_name: #{candidate_names.join(", ")}\n" \
                                   "请在 #{@path} 的配置数组中增加当前项目配置，保留已有项目。\n" \
                                   "project_name 应填写: #{candidate_names.join(" 或 ")}（不含 .xcodeproj/.xcworkspace 后缀）\n" \
-                                  "同时填写 app_name、#{key}；安装密码可为空。\n" \
+                                  "同时填写 ipa_name、#{key}；安装密码可为空。\n" \
                                   "已有项目: #{available}"
       end
 
@@ -198,7 +198,7 @@ module Appship
       key = credential_key_for(provider)
       password_key = key == "pgyer_api_key" ? "pgyer_password" : "fir_password"
       suffix = "；#{password_key} 可为空"
-      "#{prefix}\n请填写 project_name、app_name、#{key}#{suffix}"
+      "#{prefix}\n请填写 project_name、ipa_name、#{key}#{suffix}"
     end
 
     def parse(content)

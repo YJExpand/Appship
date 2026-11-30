@@ -71,7 +71,7 @@ module Appship
       target = target_options(options)
       scheme = required!(options[:scheme], "--scheme 或缓存中的 project_name")
       sdk = options[:sdk] || "iphoneos"
-      app_name = required!(options[:app_name], "缓存中的 app_name 或 --app-name")
+      ipa_name = required!(options[:ipa_name], "缓存中的 ipa_name 或 --ipa-name")
 
       runner.require_command!("xcodebuild", "需要安装 Xcode 命令行工具")
       target_flag = target.keys.first == :workspace ? "-workspace" : "-project"
@@ -90,7 +90,7 @@ module Appship
         end.first
         next if products_dir.to_s.empty?
 
-        app_path = File.join(products_dir, "#{app_name}.app")
+        app_path = File.join(products_dir, "#{ipa_name}.app")
         next unless File.directory?(app_path)
 
         options[:configuration] = configuration
@@ -235,7 +235,7 @@ module Appship
     def pgyer_message_values(result, file:, options:)
       data = result.is_a?(Hash) ? (result["data"] || result) : {}
       key = deep_find(data, "buildKey")
-      name = deep_find(data, "buildName") || options[:app_name] || File.basename(file, File.extname(file))
+      name = deep_find(data, "buildName") || options[:ipa_name] || File.basename(file, File.extname(file))
       build_type = deep_find(data, "buildType") || File.extname(file).delete_prefix(".").downcase
       build_type_name = %w[2 apk android].include?(build_type.to_s.downcase) ? "Android" : "iOS"
       version = deep_find(data, "buildVersion")
@@ -270,7 +270,7 @@ module Appship
 
     def fir_message_values(result, file:, options:)
       data = result["data"].is_a?(Hash) ? result["data"] : result
-      name = data["name"] || options[:app_name] || File.basename(file, File.extname(file))
+      name = data["name"] || options[:ipa_name] || File.basename(file, File.extname(file))
       type = data["type"].to_s == "android" ? "Android" : "iOS"
       version = data["version"]
       build = data["build"]

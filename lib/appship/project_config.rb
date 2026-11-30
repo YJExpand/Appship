@@ -34,7 +34,7 @@ module Appship
 
             #{YAML.dump("project_name" => name).delete_prefix("---\n").chomp}
 
-            # app_name: app-name                # ipa 名字
+            # ipa_name: ipa-name                # IPA 名称（不含 .ipa 后缀）
             # scheme: app-scheme                # Xcode Scheme，省略或留空默认 project_name
 
             # 蒲公英 API Key（登录后查看）：https://www.pgyer.com/account/api
@@ -84,11 +84,11 @@ module Appship
       entry = (matches.first || {}).merge(@project_data).merge("project_name" => name)
       @entries = [entry]
       @baseline = entry.dup
-      if credentials && entry["app_name"].to_s.empty?
+      if credentials && entry["ipa_name"].to_s.empty?
         unless interactive && $stdin.tty?
-          raise ConfigurationError, "项目配置缺少 app_name: #{@path}"
+          raise ConfigurationError, "项目配置缺少 ipa_name: #{@path}"
         end
-        update_profile!(entry, "app_name" => Cache.prompt_required("app_name"))
+        update_profile!(entry, "ipa_name" => Cache.prompt_required("ipa_name"))
       end
       super(project_name: name, project_dir: project_dir, provider: provider, interactive: interactive,
             credential_overrides: credential_overrides, credentials: credentials)

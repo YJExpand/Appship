@@ -71,7 +71,7 @@ module Appship
           return
         end
         options = {
-          app_name: profile["app_name"], project_name: profile["project_name"],
+          ipa_name: profile["ipa_name"], project_name: profile["project_name"],
           api_key: profile["pgyer_api_key"], password: profile["pgyer_password"],
           fir_api_token: profile["fir_api_key"], fir_password: profile["fir_password"]
         }.merge(options.compact)
@@ -229,7 +229,7 @@ module Appship
         project_dir: Dir.pwd,
         env_file: ENV.fetch("APPSHIP_ENV_FILE", Cache::DEFAULT_PATH),
         project_name: nil,
-        app_name: nil,
+        ipa_name: nil,
         workspace: nil,
         project: nil,
         scheme: nil,
@@ -285,7 +285,7 @@ module Appship
         )
         apply_cached_profile!(options, profile, provider: "pgyer")
         infer_pgyer_target!(options)
-        options[:output] ||= File.join(Cache::DEFAULT_BUILD_DIR, "#{options[:app_name]}.ipa")
+        options[:output] ||= File.join(Cache::DEFAULT_BUILD_DIR, "#{options[:ipa_name]}.ipa")
 
         runner = Runner.new(verbose: global[:verbose])
         builder = Builder.new(runner: runner)
@@ -304,7 +304,7 @@ module Appship
         project_dir: Dir.pwd,
         env_file: ENV.fetch("APPSHIP_ENV_FILE", Cache::DEFAULT_PATH),
         project_name: nil,
-        app_name: nil,
+        ipa_name: nil,
         workspace: nil,
         project: nil,
         scheme: nil,
@@ -363,7 +363,7 @@ module Appship
         )
         apply_cached_profile!(options, profile, provider: "fir")
         infer_pgyer_target!(options)
-        options[:output] ||= File.join(Cache::DEFAULT_BUILD_DIR, "#{options[:app_name]}.ipa")
+        options[:output] ||= File.join(Cache::DEFAULT_BUILD_DIR, "#{options[:ipa_name]}.ipa")
 
         runner = Runner.new(verbose: global[:verbose])
         builder = Builder.new(runner: runner)
@@ -379,7 +379,7 @@ module Appship
 
     def apply_cached_profile!(options, profile, provider: "pgyer")
       options[:project_name] ||= profile["project_name"]
-      options[:app_name] ||= profile["app_name"]
+      options[:ipa_name] ||= profile["ipa_name"]
       if provider.to_s == "fir"
         options[:fir_api_token] ||= profile["fir_api_key"] || profile["fir_api_token"]
         options[:fir_password] ||= profile["fir_password"]
@@ -413,7 +413,7 @@ module Appship
       end
 
       raise ConfigurationError, "缓存缺少 project_name" if options[:project_name].to_s.empty?
-      raise ConfigurationError, "缓存缺少 app_name" if options[:app_name].to_s.empty?
+      raise ConfigurationError, "缓存缺少 ipa_name" if options[:ipa_name].to_s.empty?
     end
 
     def infer_pgyer_target!(options)
@@ -672,7 +672,7 @@ module Appship
         fir_password: config.get("upload", "fir_password", default: config.get("fir_password")),
         fir_password_env: config.get("upload", "fir_password_env", default: "FIR_PASSWORD"),
         bundle_id: config.get("upload", "bundle_id", default: config.get("bundle_id")),
-        app_name: config.get("upload", "app_name", default: config.get("app_name")),
+        ipa_name: config.get("upload", "ipa_name", default: config.get("ipa_name")),
         app_version: config.get("upload", "app_version", default: config.get("app_version")),
         build_number: config.get("upload", "build_number", default: config.get("build_number")),
         release_type: config.get("upload", "release_type"),
@@ -753,7 +753,7 @@ module Appship
         opts.on("--project-dir PATH", "项目目录（默认当前目录）") { |value| options[:project_dir] = value }
         opts.on("--env-file PATH", "本机缓存文件（默认 ~/.appship/.config）") { |value| options[:env_file] = value }
         opts.on("--project-name NAME", "缓存中的 project_name") { |value| options[:project_name] = value }
-        opts.on("--app-name NAME", "缓存中的 app_name") { |value| options[:app_name] = value }
+        opts.on("--ipa-name NAME", "IPA 名称（不含 .ipa 后缀，对应配置 ipa_name）") { |value| options[:ipa_name] = value }
         opts.on("--workspace PATH", "Xcode workspace 路径") { |value| options[:workspace] = value }
         opts.on("--project PATH", "Xcode project 路径") { |value| options[:project] = value }
         opts.on("--scheme NAME", "Scheme 名称") { |value| options[:scheme] = value }
@@ -792,7 +792,7 @@ module Appship
         opts.on("--project-dir PATH", "项目目录（默认当前目录）") { |value| options[:project_dir] = value }
         opts.on("--env-file PATH", "本机缓存文件（默认 ~/.appship/.config）") { |value| options[:env_file] = value }
         opts.on("--project-name NAME", "缓存中的 project_name") { |value| options[:project_name] = value }
-        opts.on("--app-name NAME", "fir.im 应用名称") { |value| options[:app_name] = value }
+        opts.on("--ipa-name NAME", "IPA 名称（不含 .ipa 后缀，对应配置 ipa_name）") { |value| options[:ipa_name] = value }
         opts.on("--workspace PATH", "Xcode workspace 路径") { |value| options[:workspace] = value }
         opts.on("--project PATH", "Xcode project 路径") { |value| options[:project] = value }
         opts.on("--scheme NAME", "Scheme 名称") { |value| options[:scheme] = value }
@@ -850,7 +850,7 @@ module Appship
       opts.on("--fir-password PASSWORD", "fir.im 访客密码") { |value| options[:fir_password] = value }
       opts.on("--fir-password-env NAME", "fir.im 访客密码环境变量名") { |value| options[:fir_password_env] = value }
       opts.on("--bundle-id ID", "fir.im 应用 Bundle ID（IPA 可自动读取）") { |value| options[:bundle_id] = value }
-      opts.on("--app-name NAME", "fir.im 应用名称") { |value| options[:app_name] = value }
+      opts.on("--ipa-name NAME", "fir.im 上传名称（对应配置 ipa_name）") { |value| options[:ipa_name] = value }
       opts.on("--app-version VERSION", "fir.im 应用版本号") { |value| options[:app_version] = value }
       opts.on("--build-number NUMBER", "fir.im Build 号") { |value| options[:build_number] = value }
       opts.on("--release-type TYPE", "iOS 打包类型（Adhoc 或 Inhouse）") { |value| options[:release_type] = value }

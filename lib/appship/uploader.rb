@@ -205,7 +205,7 @@ module Appship
         "data" => {
           "id" => app["id"],
           "short" => short,
-          "name" => metadata[:app_name],
+          "name" => metadata[:ipa_name],
           "bundle_id" => bundle_id,
           "version" => metadata[:version],
           "build" => metadata[:build],
@@ -231,7 +231,7 @@ module Appship
       info = File.extname(file).casecmp(".ipa").zero? ? ipa_info(file) : {}
       {
         bundle_id: @options[:bundle_id] || info["CFBundleIdentifier"],
-        app_name: @options[:app_name] || info["CFBundleDisplayName"] || info["CFBundleName"] || File.basename(file, File.extname(file)),
+        ipa_name: @options[:ipa_name] || info["CFBundleDisplayName"] || info["CFBundleName"] || File.basename(file, File.extname(file)),
         version: @options[:app_version] || info["CFBundleShortVersionString"] || "1.0",
         build: @options[:build_number] || info["CFBundleVersion"] || "1"
       }
@@ -274,7 +274,7 @@ module Appship
       fields = {
         "key" => certificate["key"],
         "token" => certificate["token"],
-        "x:name" => metadata[:app_name],
+        "x:name" => metadata[:ipa_name],
         "x:version" => metadata[:version],
         "x:build" => metadata[:build]
       }

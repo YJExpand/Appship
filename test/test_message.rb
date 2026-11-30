@@ -30,7 +30,7 @@ class MessageTest < Minitest::Test
     assert_equal %w[config.yml.sample message.yml.sample], Dir.children("appship").sort
     config_sample = File.read("appship/config.yml.sample")
     assert_equal({ "project_name" => "Demo" }, YAML.safe_load(config_sample))
-    assert_includes config_sample, "# app_name: app-name"
+    assert_includes config_sample, "# ipa_name: ipa-name"
     assert_includes config_sample, "# scheme: app-scheme"
     assert_includes config_sample, "# 机器人配置"
     %w[pgyer_api_key pgyer_password fir_api_key fir_password wechat_webhook dingtalk_webhook feishu_webhook].each do |key|
@@ -62,7 +62,7 @@ class MessageTest < Minitest::Test
 
   def test_init_preserves_samples_and_active_files
     capture_io { Appship::CLI.new.start(["init"]) }
-    config = "{\"project_name\":\"Demo\",\"app_name\":\"Custom\"}\n"
+    config = "{\"project_name\":\"Demo\",\"ipa_name\":\"Custom\"}\n"
     File.write(Appship::ProjectConfig.path, config)
     File.write(@path, "自定义 %{name}\n")
     File.write("#{Appship::ProjectConfig.path}.sample", config)

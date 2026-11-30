@@ -101,7 +101,7 @@ cp -n appship/message.yml.sample appship/message.yml
 
 ```yaml
 project_name: Demo
-app_name: DemoApp
+ipa_name: DemoApp
 scheme: DemoApp
 pgyer_password: ""
 wechat_webhook: ""
@@ -110,6 +110,8 @@ wechat_webhook: ""
 
 参数优先级为：命令行参数 → 项目 `appship/config.yml` → `~/.appship/.config` 中同名项目 → 默认值。缺少的字段按字段补齐，不会使用其他项目的配置；项目配置中的空字符串也是明确的值，例如空密码表示不设密码，空 Webhook 表示关闭通知。想继承全局值时，应省略该字段，而非填空字符串。
 
+`ipa_name` 不含 `.ipa` 后缀，发布命令默认输出到 `~/.appship/build/<ipa_name>.ipa`，缓存模式匹配同名的 `<ipa_name>.app`。命令行使用 `--ipa-name NAME`，或用 `--output PATH` 指定完整输出路径。现有配置中的 `app_name` 请改为 `ipa_name`，旧字段不再读取；Appship 不会自动改写已有配置。
+
 ### 指定构建 Scheme
 
 在 `~/.appship/.config` 对应项目的字典中填写 `scheme`，例如：
@@ -117,9 +119,9 @@ wechat_webhook: ""
 ```json
 [
   {
-    "project_name": "Unity-iPhone",
-    "app_name": "GameApp",
-    "scheme": "GameApp",
+    "project_name": "Demo",
+    "ipa_name": "DemoApp",
+    "scheme": "DemoApp",
     "pgyer_api_key": "your-pgyer-api-key",
     "pgyer_password": ""
   }

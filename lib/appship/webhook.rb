@@ -46,7 +46,7 @@ module Appship
       return unless @options.values_at(*URL_FIELDS).any? { |url| !url.to_s.strip.empty? }
 
       values = {
-        name: @options[:app_name] || @options[:project_name] || "未知",
+        name: @options[:ipa_name] || @options[:project_name] || "未知",
         provider: @options[:provider] == "fir" ? "fir.im" : "蒲公英",
         configuration: @options[:configuration] || "未选择",
         error_type: error.class.to_s,
