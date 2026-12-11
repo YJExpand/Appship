@@ -151,6 +151,12 @@ module Appship
         raise Error, "assetutil 返回的资源清单格式无效"
       end
       renditions = records.select { |item| item.key?("AssetType") }
+      renditions.reject! do |item|
+        # Xcode 重排内部图集时会改变这些合成条目，真实资源仍逐项校验。
+        name = item["Name"]
+        item["AssetType"] == "PackedImage" && name == item["RenditionName"] &&
+          /\AZZZZPackedAsset-\d+\.\d+\.\d+-gamut\d+\z/.match?(name.to_s)
+      end
       if renditions.empty? || renditions.any? { |item| item["Name"].to_s.empty? }
         raise Error, "assetutil 没有返回可校验的完整资源清单"
       end

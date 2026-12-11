@@ -132,6 +132,32 @@ class BadgerAssetsTest < Minitest::Test
     assert_original_untouched
   end
 
+  def test_generated_packed_images_can_be_repacked_or_removed
+    name = "ZZZZPackedAsset-3.1.0-gamut0"
+    removed = "ZZZZPackedAsset-2.1.0-gamut0"
+    packed = rendition(name, type: "PackedImage").merge("RenditionName" => name)
+    @runner.original_records.push(packed, packed.merge("Name" => removed, "RenditionName" => removed))
+    @runner.replacement_records << packed.merge("PixelWidth" => 64, "SHA1Digest" => "repacked")
+
+    assert regenerate
+    assert_equal "complete rebuilt assets", File.read(File.join(@app, "Assets.car"))
+  end
+
+  def test_packed_asset_prefix_does_not_exempt_real_resources
+    [
+      ["ZZZZPackedAsset-3.1.0-gamut0", "Image", "ZZZZPackedAsset-3.1.0-gamut0"],
+      ["ZZZZPackedAsset-custom", "PackedImage", "ZZZZPackedAsset-custom"],
+      ["ZZZZPackedAsset-2.1.0-gamut0", "PackedImage", "different_rendition"]
+    ].each do |name, type, rendition_name|
+      record = rendition(name, type: type).merge("RenditionName" => rendition_name)
+      @runner.original_records << record
+      error = assert_raises(Appship::Error) { regenerate }
+      assert_includes error.message, name
+      assert_original_untouched
+      @runner.original_records.pop
+    end
+  end
+
   def test_missing_variant_or_alternate_icon_stops_even_when_names_remain
     [2, 4, 5].each do |index|
       entry = @runner.replacement_records.delete_at(index)
@@ -152,7 +178,9 @@ class BadgerAssetsTest < Minitest::Test
   end
 
   def test_unreadable_or_invalid_inventory_is_not_a_loose_icon_fallback
-    [[], {}, "not json", [nil], [{ "AssetType" => "Image" }]].each do |records|
+    name = "ZZZZPackedAsset-3.1.0-gamut0"
+    packed_only = [rendition(name, type: "PackedImage").merge("RenditionName" => name)]
+    [[], {}, "not json", [nil], [{ "AssetType" => "Image" }], packed_only].each do |records|
       @runner.replacement_records = records
       assert_raises(Appship::Error) { regenerate }
       assert_original_untouched
