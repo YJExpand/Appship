@@ -228,37 +228,13 @@ module Appship
     end
 
     def package_metadata(file)
-      info = File.extname(file).casecmp(".ipa").zero? ? ipa_info(file) : {}
+      info = Ipa.info(file)
       {
         bundle_id: @options[:bundle_id] || info["CFBundleIdentifier"],
         ipa_name: @options[:ipa_name] || info["CFBundleDisplayName"] || info["CFBundleName"] || File.basename(file, File.extname(file)),
         version: @options[:app_version] || info["CFBundleShortVersionString"] || "1.0",
         build: @options[:build_number] || info["CFBundleVersion"] || "1"
       }
-    end
-
-    def ipa_info(file)
-      return {} unless Runner.which("unzip") && Runner.which("plutil")
-
-      entries, _, status = Open3.capture3("unzip", "-Z1", file)
-      return {} unless status.success?
-
-      plist_entry = entries.lines.map(&:strip).find { |entry| entry.match?(%r{\APayload/[^/]+\.app/Info\.plist\z}) }
-      return {} unless plist_entry
-
-      plist_data, _, plist_status = Open3.capture3("unzip", "-p", file, plist_entry)
-      return {} unless plist_status.success?
-
-      Tempfile.create(["appship-fir-info", ".plist"]) do |plist|
-        plist.binmode
-        plist.write(plist_data)
-        plist.flush
-        json, _, json_status = Open3.capture3("plutil", "-convert", "json", "-o", "-", plist.path)
-        return JSON.parse(json) if json_status.success?
-      end
-      {}
-    rescue JSON::ParserError, Errno::ENOENT
-      {}
     end
 
     def request_credentials(type, bundle_id)

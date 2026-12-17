@@ -97,6 +97,8 @@ class MessageTest < Minitest::Test
   end
 
   def test_invalid_variables_are_reported_before_building_or_uploading
+    original_available = Appship::DesktopNotification.method(:available?)
+    Appship::DesktopNotification.define_singleton_method(:available?) { false }
     Appship::Message.init!
     File.write(@path, YAML.dump("feishu_webhook_content" => "未知 %{unknown}\n"))
 
@@ -105,6 +107,8 @@ class MessageTest < Minitest::Test
       assert_includes error.message, "未知变量 unknown"
       assert_includes error.message, @path
     end
+  ensure
+    Appship::DesktopNotification.define_singleton_method(:available?, original_available)
   end
 
   def test_invalid_template_syntax_is_rejected

@@ -44,11 +44,21 @@ module Appship
         raise ConfigurationError, "未知命令: #{command}\n\n#{help}"
       end
     rescue StandardError, Interrupt => e
+      notify_desktop_failure(command)
       notify_failure(e)
       raise
     end
 
     private
+
+    def notify_desktop_failure(command)
+      options = @notification_options
+      return unless options && !options[:upload_succeeded]
+      return unless %w[pgyer fir upload].include?(command) || options[:upload]
+
+      provider = options[:provider] || (command == "fir" ? "fir" : "pgyer")
+      DesktopNotification.publish(provider: provider, options: options)
+    end
 
     def notify_failure(error)
       return unless @notification_options

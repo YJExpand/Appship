@@ -20,6 +20,10 @@ class CLITest < Minitest::Test
     @original_stdin = $stdin
     $stdin = StringIO.new
     @original_imagemagick = Appship::Badger.method(:ensure_imagemagick!)
+    @original_desktop_notification = Appship::DesktopNotification.method(:publish)
+    @desktop_notifications = []
+    notifications = @desktop_notifications
+    Appship::DesktopNotification.define_singleton_method(:publish) { |**options| notifications << options }
     @dependency_checks = []
     checks = @dependency_checks
     Appship::Badger.define_singleton_method(:ensure_imagemagick!) do |**|
@@ -30,6 +34,7 @@ class CLITest < Minitest::Test
 
   def teardown
     Appship::Badger.define_singleton_method(:ensure_imagemagick!, @original_imagemagick)
+    Appship::DesktopNotification.define_singleton_method(:publish, @original_desktop_notification)
     $stdin = @original_stdin
     ENV["HOME"] = @original_home
     FileUtils.remove_entry(@cli_home)
@@ -106,8 +111,17 @@ class CLITest < Minitest::Test
         assert messages.first[:failure]
         assert_includes messages.first[:message], "未找到缓存 App"
         assert_includes messages.first[:message], "DemoApp"
+        assert_equal 1, @desktop_notifications.size
+        assert_equal provider, @desktop_notifications.pop[:provider]
       end
     end
+  end
+
+  def test_build_without_upload_does_not_send_desktop_failure_notification
+    with_release_fakes(Appship::CommandError.new("build failed")) do |_builder, _messages|
+      capture_io { assert_raises(Appship::CommandError) { Appship::CLI.new.start(["build"]) } }
+    end
+    assert_empty @desktop_notifications
   end
 
   def test_missing_credentials_can_notify_using_the_matching_project_webhook

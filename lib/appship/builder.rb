@@ -201,8 +201,13 @@ module Appship
     end
 
     def upload_file!(file, options, templates)
+      options[:file] = file
       result = Uploader.new(options).upload!(file)
-      messages = Display.upload_result(result, file: file, options: options, templates: templates)
+      options[:upload_succeeded] = true
+      messages = Display.upload_result(result, file: file, options: options, templates: templates) do |values|
+        provider = result.is_a?(Hash) && result["provider"] == "fir" ? "fir" : options[:provider] || "pgyer"
+        DesktopNotification.publish(provider: provider, options: options, values: values, runner: runner)
+      end
       Webhook.new(options).notify(messages, formats: templates.slice(*Message::FORMATS.keys))
       result
     end
@@ -227,9 +232,16 @@ module Appship
                else
                  pgyer_message_values(result, file: file, options: options)
                end
+      yield values if block_given?
       messages = templates.slice(*Message::CONTENT_FIELDS).transform_values { |body| Message.render_text(body, values) }
       puts messages.fetch("cli_content")
       messages
+    end
+
+    def version_info(version, build)
+      return if !version || version.to_s.empty?
+
+      build && !build.to_s.empty? ? "#{version}(#{build})" : version.to_s
     end
 
     def pgyer_message_values(result, file:, options:)
@@ -240,9 +252,6 @@ module Appship
       build_type_name = %w[2 apk android].include?(build_type.to_s.downcase) ? "Android" : "iOS"
       version = deep_find(data, "buildVersion")
       build_version = deep_find(data, "buildBuildVersion")
-      version_info = if version && !version.to_s.empty?
-                       build_version && !build_version.to_s.empty? ? "#{version}(#{build_version})" : version.to_s
-                     end
       build_file_size = deep_find(data, "buildFileSize")
       build_size_mb = if build_file_size && !build_file_size.to_s.empty?
                         format("%.1fMB", build_file_size.to_f / 1_048_576)
@@ -258,7 +267,7 @@ module Appship
       {
         name: name,
         build_type_name: build_type_name,
-        version_info: version_info,
+        version_info: version_info(version, build_version),
         configuration: configuration,
         build_size_mb: build_size_mb,
         build_updated: build_updated.to_s.empty? ? nil : build_updated,
@@ -274,14 +283,11 @@ module Appship
       type = data["type"].to_s == "android" ? "Android" : "iOS"
       version = data["version"]
       build = data["build"]
-      version_info = if version && !version.to_s.empty?
-                       build && !build.to_s.empty? ? "#{version}(#{build})" : version.to_s
-                     end
 
       {
         name: name,
         build_type_name: type,
-        version_info: version_info,
+        version_info: version_info(version, build),
         configuration: nil,
         build_size_mb: nil,
         build_updated: nil,

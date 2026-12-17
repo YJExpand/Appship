@@ -4,6 +4,31 @@ module Appship
   module Ipa
     module_function
 
+    def info(file)
+      return {} unless File.file?(file) && File.extname(file).casecmp?(".ipa")
+      return {} unless Runner.which("unzip") && Runner.which("plutil")
+
+      entries, _, status = Open3.capture3("unzip", "-Z1", file)
+      return {} unless status.success?
+
+      plist_entry = entries.lines.map(&:strip).find { |entry| entry.match?(%r{\APayload/[^/]+\.app/Info\.plist\z}) }
+      return {} unless plist_entry
+
+      plist_data, _, status = Open3.capture3("unzip", "-p", file, plist_entry)
+      return {} unless status.success?
+
+      Tempfile.create(["appship-info", ".plist"]) do |plist|
+        plist.binmode
+        plist.write(plist_data)
+        plist.flush
+        json, _, status = Open3.capture3("plutil", "-convert", "json", "-o", "-", plist.path)
+        data = JSON.parse(json) if status.success?
+        return data.is_a?(Hash) ? data : {}
+      end
+    rescue JSON::ParserError, SystemCallError, IOError
+      {}
+    end
+
     def package!(app, output:, badge: nil, assets: nil, app_icon: nil, runner: Runner.new)
       runner.require_command!("zip", "macOS 通常自带 zip")
       root = Dir.mktmpdir("appship-ipa-")

@@ -23,6 +23,23 @@ class WebhookTest < Minitest::Test
     end
   end
 
+  class FakeBannerRunner < Appship::Runner
+    attr_reader :banners
+    attr_accessor :failure
+
+    def initialize
+      super
+      @banners = []
+    end
+
+    def capture!(argv, **options)
+      return super unless argv.first == Appship::DesktopNotification::OSASCRIPT
+
+      @banners << argv
+      raise failure if failure
+    end
+  end
+
   FakeUploader = Struct.new(:result) do
     def upload!(_file)
       raise result if result.is_a?(Exception)
@@ -37,9 +54,13 @@ class WebhookTest < Minitest::Test
     @original_directory = Dir.pwd
     ENV["HOME"] = @webhook_home
     Dir.chdir(@webhook_home)
+    @original_banner_available = Appship::DesktopNotification.method(:available?)
+    Appship::DesktopNotification.define_singleton_method(:available?) { true }
+    @banner_runner = FakeBannerRunner.new
   end
 
   def teardown
+    Appship::DesktopNotification.define_singleton_method(:available?, @original_banner_available)
     Dir.chdir(@original_directory)
     ENV["HOME"] = @original_home
     FileUtils.remove_entry(@webhook_home)
@@ -181,8 +202,8 @@ class WebhookTest < Minitest::Test
     file = File.join(@webhook_home, "Demo.ipa")
     File.write(file, "ipa-data")
     results = [
-      { "data" => { "buildName" => "Demo", "buildKey" => "demo" } },
-      { "provider" => "fir", "data" => { "name" => "Demo" }, "url" => "https://fir.im/demo" }
+      { "data" => { "buildName" => "Demo", "buildKey" => "demo", "buildVersion" => "1.2.3", "buildBuildVersion" => "42" } },
+      { "provider" => "fir", "data" => { "name" => "Demo", "version" => "1.2.3", "build" => "42" }, "url" => "https://fir.im/demo" }
     ]
 
     results.each do |result|
@@ -192,7 +213,7 @@ class WebhookTest < Minitest::Test
         output, errors = capture_io do
           with_constructor(Net::HTTP, http) do
             with_constructor(Appship::Uploader, FakeUploader.new(result)) do
-              builder = Appship::Builder.new
+              builder = Appship::Builder.new(runner: @banner_runner)
               if flow == :direct
                 assert_equal result, builder.upload!(options)
               else
@@ -208,6 +229,9 @@ class WebhookTest < Minitest::Test
         assert_includes content, "应用: Demo"
         assert_includes content, result["provider"] == "fir" ? "https://fir.im/demo" : "https://www.pgyer.com/demo"
         assert_empty errors
+        assert_equal 1, @banner_runner.banners.size
+        platform = result["provider"] == "fir" ? "fir.im" : "蒲公英"
+        assert_equal ["--", "Appship · 发布成功", "Demo · 1.2.3(42) · #{platform}"], @banner_runner.banners.pop.last(3)
       end
     end
   end
@@ -242,7 +266,7 @@ class WebhookTest < Minitest::Test
     http = FakeHTTP.new(response, response, response('{"code":0,"msg":"success"}'))
     output, errors = capture_io do
       with_constructor(Net::HTTP, http) do
-        with_constructor(Appship::Uploader, FakeUploader.new(result)) { Appship::Builder.new.upload!(options) }
+        with_constructor(Appship::Uploader, FakeUploader.new(result)) { Appship::Builder.new(runner: @banner_runner).upload!(options) }
       end
     end
 
@@ -259,6 +283,111 @@ class WebhookTest < Minitest::Test
     assert_equal({ "tag" => "a", "text" => "https://fir.im/demo", "href" => "https://fir.im/demo" }, paragraphs.last.last)
     expected_signature = OpenSSL::HMAC.digest("SHA256", "#{feishu.fetch("timestamp")}\nfeishu-signing-secret", "")
     assert_equal expected_signature, feishu.fetch("sign").unpack1("m0")
+  end
+
+  def test_unavailable_desktop_notification_does_not_send_a_command
+    Appship::DesktopNotification.define_singleton_method(:available?) { false }
+    Appship::DesktopNotification.publish(provider: "pgyer", options: {}, values: { name: "Demo" }, runner: @banner_runner)
+    assert_empty @banner_runner.banners
+  end
+
+  def test_banner_failure_does_not_change_the_upload_result_or_success_webhook
+    file = File.join(@webhook_home, "Demo.ipa")
+    File.write(file, "ipa-data")
+    result = { "data" => { "buildName" => "Demo \"QA\"", "buildVersion" => "1.2.3" } }
+    @banner_runner.failure = Appship::CommandError.new("diagnostic-secret")
+    http = FakeHTTP.new(response)
+    _output, errors = capture_io do
+      with_constructor(Net::HTTP, http) do
+        with_constructor(Appship::Uploader, FakeUploader.new(result)) do
+          options = { file: file, wechat_webhook: "https://example.test/send" }
+          assert_equal result, Appship::Builder.new(runner: @banner_runner).upload!(options)
+        end
+      end
+    end
+
+    assert_equal 1, http.requests.size
+    assert_equal 1, @banner_runner.banners.size
+    assert_equal 'Demo "QA" · 1.2.3 · 蒲公英', @banner_runner.banners.first.last
+    assert_includes errors, "macOS 通知未能发送"
+    refute_includes errors, "diagnostic-secret"
+  end
+
+  def test_upload_failure_sends_one_desktop_banner_and_the_original_webhook
+    app = File.join(@webhook_home, "Fixture.app")
+    FileUtils.mkdir_p(app)
+    File.write(File.join(app, "Info.plist"), <<~PLIST)
+      <?xml version="1.0" encoding="UTF-8"?>
+      <plist version="1.0"><dict>
+        <key>CFBundleDisplayName</key><string>包内应用</string>
+        <key>CFBundleShortVersionString</key><string>3.2.1</string>
+        <key>CFBundleVersion</key><string>18</string>
+      </dict></plist>
+    PLIST
+    ipa = File.join(@webhook_home, "Fixture.ipa")
+    Appship::Ipa.package!(app, output: ipa)
+    config = File.join(@webhook_home, "config.yml")
+    File.write(config, YAML.dump("wechat_webhook" => "https://example.test/send", "pgyer_api_key" => "test-key"))
+    error = Appship::UploadError.new("upload failed: test-key")
+
+    %w[pgyer fir].each do |provider|
+      http = FakeHTTP.new(response)
+      @banner_runner.failure = Appship::CommandError.new("notifier unavailable")
+      args = ["--config", config, "upload", ipa, "--provider", provider]
+      capture_io do
+        with_constructor(Appship::Runner, @banner_runner) do
+          with_constructor(Net::HTTP, http) do
+            with_constructor(Appship::Uploader, FakeUploader.new(error)) do
+              assert_same error, assert_raises(Appship::UploadError) { Appship::CLI.new.start(args) }
+            end
+          end
+        end
+      end
+
+      assert_equal 1, http.requests.size
+      payload = JSON.parse(http.requests.first.body).dig("text", "content")
+      assert_includes payload, "发布流程失败"
+      refute_includes payload, "test-key"
+      assert_equal 1, @banner_runner.banners.size
+      platform = provider == "fir" ? "fir.im" : "蒲公英"
+      assert_equal ["Appship · 发布失败", "包内应用 · 3.2.1(18) · #{platform}"], @banner_runner.banners.pop.last(2)
+    end
+  end
+
+  def test_missing_package_still_notifies_without_a_webhook
+    http = FakeHTTP.new
+    args = ["upload", File.join(@webhook_home, "Missing.ipa")]
+    capture_io do
+      with_constructor(Appship::Runner, @banner_runner) do
+        with_constructor(Net::HTTP, http) do
+          assert_raises(Appship::ConfigurationError) { Appship::CLI.new.start(args) }
+        end
+      end
+    end
+
+    assert_empty http.requests
+    assert_equal 1, @banner_runner.banners.size
+    assert_equal ["Appship · 发布失败", "Missing · 版本未知 · 蒲公英"], @banner_runner.banners.first.last(2)
+  end
+
+  def test_webhook_error_after_an_upload_does_not_also_show_a_failure_banner
+    file = File.join(@webhook_home, "Demo.ipa")
+    File.write(file, "ipa-data")
+    config = File.join(@webhook_home, "config.yml")
+    File.write(config, YAML.dump("wechat_webhook" => "https://example.test/send"))
+    http = FakeHTTP.new(RuntimeError.new("unexpected webhook failure"), response)
+    result = { "data" => { "buildName" => "Demo", "buildVersion" => "1.0" } }
+    capture_io do
+      with_constructor(Appship::Runner, @banner_runner) do
+        with_constructor(Net::HTTP, http) do
+          with_constructor(Appship::Uploader, FakeUploader.new(result)) do
+            assert_raises(RuntimeError) { Appship::CLI.new.start(["--config", config, "upload", file]) }
+          end
+        end
+      end
+    end
+
+    assert_equal ["Appship · 发布成功"], @banner_runner.banners.map { |argv| argv[-2] }
   end
 
   def test_custom_failure_messages_use_project_directory_and_keep_redaction
@@ -343,10 +472,12 @@ class WebhookTest < Minitest::Test
     http = FakeHTTP.new
     with_constructor(Net::HTTP, http) do
       with_constructor(Appship::Uploader, FakeUploader.new(Appship::UploadError.new("upload failed"))) do
-        assert_raises(Appship::UploadError) { Appship::Builder.new.upload!(options) }
-        assert_raises(Appship::UploadError) { Appship::Builder.new.send(:upload_if_requested!, file, options) }
+        builder = Appship::Builder.new(runner: @banner_runner)
+        assert_raises(Appship::UploadError) { builder.upload!(options) }
+        assert_raises(Appship::UploadError) { builder.send(:upload_if_requested!, file, options) }
       end
     end
     assert_empty http.requests
+    assert_empty @banner_runner.banners
   end
 end
